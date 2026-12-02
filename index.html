@@ -118,6 +118,17 @@
   .tag { font: 500 11px/1 var(--mono); color: var(--accent); margin-left: 8px; letter-spacing: .06em; }
   .setname { color: var(--muted); font-size: 13px; }
 
+  .finals { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
+  .final { padding: 12px 12px 14px; gap: 12px; }
+  .final-art { display: grid; gap: 10px; }
+  .final-art .big { width: 100%; height: auto; aspect-ratio: 1; border-radius: 10px; }
+  .shots { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: end; }
+  .shots figure { margin: 0; display: grid; gap: 5px; }
+  .shots figcaption { font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .ingame img { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); }
+  .icon img { width: 53px; height: 53px; border-radius: 5px; }
+  .final .name { font: 700 18px/1.2 var(--display); }
+
   footer { color: var(--muted); font-size: 13px; }
 
   @media (max-width: 520px) {
@@ -133,8 +144,8 @@
 <div class="wrap">
   <header>
     <div class="eyebrow"><img src="logos/keep_53.png" alt="">VOID · Cabal Online guild vote</div>
-    <h1>Choose our new guild mark</h1>
-    <p class="lede">You have 3 votes. Put all 3 on one logo or spread them out, and use + and − to change them any time. "Keep the current logo" counts as a choice too. The small icon in each corner is the real 53&nbsp;px size you'll see in game.</p>
+    <h1>Final round: choose our guild mark</h1>
+    <p class="lede">Round 1 is closed and the top 3 made the final. You have 3 new votes: put all 3 on one logo or spread them out, and use + and − to change them any time. Each finalist shows the full logo, how it looks above a character in game, and the real 53&nbsp;px icon.</p>
     <div class="status" aria-live="polite">
       <div><span class="k">Status</span><span class="v" id="conn"><span class="dot"></span>Connecting…</span></div>
       <div><span class="k">Votes left</span><span class="v" id="left">3 of 3</span></div>
@@ -146,18 +157,27 @@
     <p class="notice" id="notice" hidden></p>
   </header>
 
-  <section id="current">
-    <div class="sec-head"><h2>Current logo</h2><p>Happy with what we have? Put your votes here.</p></div>
+  <section>
+    <div class="sec-head"><h2>Finalists</h2><p>The top 3 from round 1</p></div>
+    <div class="finals" id="finals"></div>
   </section>
 
-  <div id="sets"></div>
+  <section>
+    <div class="sec-head"><h2>Final round results</h2><p>Updates live as people vote.</p></div>
+    <div class="table-box">
+      <table>
+        <thead><tr><th>#</th><th>Mark</th><th>Logo</th><th style="text-align:right">Votes</th><th>Share</th></tr></thead>
+        <tbody id="results"></tbody>
+      </table>
+    </div>
+  </section>
 
   <section>
-    <div class="sec-head"><h2>Results</h2><p>Updates live as people vote.</p></div>
+    <div class="sec-head"><h2>Round 1 results</h2><p id="r1-summary">Closed.</p></div>
     <div class="table-box">
       <table>
         <thead><tr><th>#</th><th>Mark</th><th>Logo</th><th>Set</th><th style="text-align:right">Votes</th><th>Share</th></tr></thead>
-        <tbody id="results"></tbody>
+        <tbody id="results1"></tbody>
       </table>
     </div>
   </section>
@@ -166,27 +186,40 @@
 </div>
 
 <script type="module">
-import { SETS, KEEP, LOGOS, ALL } from "./logos.js";
+import { SETS, LOGOS, ALL } from "./logos.js";
 import { API_BASES } from "./api-config.js";
+
+const ROUND = 2;
+const FINALS = ["04", "08", "10"].map((id) => LOGOS.find((l) => l.id === id));
 
 const $ = (s) => document.querySelector(s);
 const state = { counts: {}, total: 0, voters: 0, mine: {}, left: 3, per: 3, live: false, busy: false };
+const round1 = { counts: {}, total: 0, voters: 0 };
 const setTitle = Object.fromEntries(SETS.map((s) => [s.key, s.title]));
 setTitle.current = "Current";
 const label = (o) => (o.id === "keep" ? o.name : `#${Number(o.id)} ${o.name}`);
 
-function card(o, extra = "") {
+function card(o) {
   const el = document.createElement("article");
-  el.className = "card " + extra;
+  el.className = "card final";
   el.id = "opt-" + o.id;
   el.innerHTML = `
-    <div class="art">
-      <img class="big" src="logos/${o.id}.png" alt="${label(o)}" loading="lazy" width="320" height="320">
-      <img class="real" src="logos/${o.id}_53.png" alt="" width="53" height="53" title="Real in-game size">
+    <div class="final-art">
+      <img class="big" src="logos/${o.id}.png" alt="${label(o)}" width="320" height="320">
+      <div class="shots">
+        <figure class="ingame">
+          <img src="ingame/${o.id}.png" alt="${label(o)} above a character in game">
+          <figcaption>In game</figcaption>
+        </figure>
+        <figure class="icon">
+          <img src="logos/${o.id}_53.png" alt="" width="53" height="53">
+          <figcaption>53 px</figcaption>
+        </figure>
+      </div>
     </div>
     <div class="side">
       <div class="meta">
-        <div class="name"><span class="num">${o.id === "keep" ? "Current" : "#" + Number(o.id)}</span>${o.name}</div>
+        <div class="name"><span class="num">#${Number(o.id)} · <span data-r1></span></span>${o.name}</div>
         <span class="count" data-count>0 votes</span>
       </div>
       <div class="ctrl">
@@ -200,21 +233,21 @@ function card(o, extra = "") {
   return el;
 }
 
-$("#current").append(card(KEEP, "keep"));
-for (const s of SETS) {
-  const sec = document.createElement("section");
-  sec.innerHTML = `<div class="sec-head"><h2>${s.title}</h2><p>${s.note}</p></div><div class="grid"></div>`;
-  LOGOS.filter((l) => l.set === s.key).forEach((l) => sec.querySelector(".grid").append(card(l)));
-  $("#sets").append(sec);
+FINALS.forEach((o) => $("#finals").append(card(o)));
+
+function bar(n, max, total) {
+  const pct = total ? Math.round((n / total) * 100) : 0;
+  return `<div class="bar"><i style="width:${(n / max) * 100}%"></i><span>${pct}%</span></div>`;
 }
 
 function render() {
   const ready = state.live && !state.busy;
-  for (const o of ALL) {
+  for (const o of FINALS) {
     const el = document.getElementById("opt-" + o.id);
     const n = state.counts[o.id] || 0;
     const m = state.mine[o.id] || 0;
     el.querySelector("[data-count]").textContent = n === 1 ? "1 vote" : `${n} votes`;
+    el.querySelector("[data-r1]").textContent = `${round1.counts[o.id] || 0} in round 1`;
     el.classList.toggle("mine", m > 0);
     const pips = el.querySelector("[data-pips]");
     pips.innerHTML = Array.from({ length: state.per }, (_, i) => `<i class="${i < m ? "on" : ""}"></i>`).join("");
@@ -225,22 +258,38 @@ function render() {
   $("#left").textContent = `${state.left} of ${state.per}`;
   $("#voters").textContent = state.voters;
   $("#total").textContent = state.total;
-  const picks = ALL.filter((o) => state.mine[o.id]).map((o) => `${o.id === "keep" ? "Keep current" : "#" + Number(o.id)} ×${state.mine[o.id]}`);
+  const picks = FINALS.filter((o) => state.mine[o.id]).map((o) => `#${Number(o.id)} ×${state.mine[o.id]}`);
   $("#myvote").textContent = picks.length ? picks.join(", ") : "None yet";
 
-  const rows = [...ALL].sort((a, b) => (state.counts[b.id] || 0) - (state.counts[a.id] || 0) || ALL.indexOf(a) - ALL.indexOf(b));
+  const rows = [...FINALS].sort((a, b) => (state.counts[b.id] || 0) - (state.counts[a.id] || 0) || FINALS.indexOf(a) - FINALS.indexOf(b));
   const max = Math.max(1, ...rows.map((o) => state.counts[o.id] || 0));
   $("#results").innerHTML = rows.map((o, i) => {
     const n = state.counts[o.id] || 0;
     const m = state.mine[o.id] || 0;
-    const pct = state.total ? Math.round((n / state.total) * 100) : 0;
     return `<tr class="${m ? "mine" : ""}">
       <td class="rank">${i + 1}</td>
       <td class="mark"><img src="logos/${o.id}_53.png" alt="" width="34" height="34"></td>
       <td>${label(o)}${m ? `<span class="tag">YOU ×${m}</span>` : ""}</td>
+      <td class="votes">${n}</td>
+      <td class="share">${bar(n, max, state.total)}</td>
+    </tr>`;
+  }).join("");
+}
+
+function renderRound1() {
+  const finalIds = new Set(FINALS.map((o) => o.id));
+  const rows = [...ALL].sort((a, b) => (round1.counts[b.id] || 0) - (round1.counts[a.id] || 0) || ALL.indexOf(a) - ALL.indexOf(b));
+  const max = Math.max(1, ...rows.map((o) => round1.counts[o.id] || 0));
+  $("#r1-summary").textContent = `Closed. ${round1.voters} voters cast ${round1.total} votes.`;
+  $("#results1").innerHTML = rows.map((o, i) => {
+    const n = round1.counts[o.id] || 0;
+    return `<tr>
+      <td class="rank">${i + 1}</td>
+      <td class="mark"><img src="logos/${o.id}_53.png" alt="" width="34" height="34" loading="lazy"></td>
+      <td>${label(o)}${finalIds.has(o.id) ? '<span class="tag">FINALIST</span>' : ""}</td>
       <td class="setname">${setTitle[o.set]}</td>
       <td class="votes">${n}</td>
-      <td class="share"><div class="bar"><i style="width:${(n / max) * 100}%"></i><span>${pct}%</span></div></td>
+      <td class="share">${bar(n, max, round1.total)}</td>
     </tr>`;
   }).join("");
 }
@@ -255,6 +304,14 @@ function notice(text) {
 }
 
 render();
+fetch("round1-results.json")
+  .then((r) => r.json())
+  .then((d) => {
+    Object.assign(round1, d);
+    renderRound1();
+    render();
+  })
+  .catch((e) => console.error(e));
 
 // Each browser keeps a random voter id. The server also matches the same PC
 // across browsers by screen size, time zone and CPU cores on the same network.
@@ -299,7 +356,7 @@ const timeout = () => (AbortSignal.timeout ? AbortSignal.timeout(8000) : undefin
 
 async function refresh() {
   if (state.busy) return;
-  const q = new URLSearchParams({ voter, fp: JSON.stringify(fp) });
+  const q = new URLSearchParams({ round: ROUND, voter, fp: JSON.stringify(fp) });
   for (let tries = 0; tries < API_BASES.length; tries++) {
     try {
       const r = await fetch(`${API_BASE()}/api/votes?${q}`, { cache: "no-store", signal: timeout() });
@@ -329,7 +386,7 @@ async function vote(id, delta) {
     const r = await fetch(`${API_BASE()}/api/vote`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ voter, fp, choice: id, delta }),
+      body: JSON.stringify({ round: ROUND, voter, fp, choice: id, delta }),
     });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
