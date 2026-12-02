@@ -337,6 +337,14 @@ const fp = {
 };
 
 function apply(data) {
+  // A counter that doesn't know about this round yet must not take its votes.
+  if (data.round !== ROUND) {
+    state.live = false;
+    setConn("Opening soon", false);
+    notice("The final round opens in a moment. This page will update by itself.");
+    render();
+    return;
+  }
   Object.assign(state, {
     counts: data.counts || {}, total: data.total || 0, voters: data.voters || 0,
     mine: data.mine || {}, left: data.left ?? 3, per: data.perBallot || 3, live: true,
@@ -361,8 +369,9 @@ async function refresh() {
     try {
       const r = await fetch(`${API_BASE()}/api/votes?${q}`, { cache: "no-store", signal: timeout() });
       if (!r.ok) throw new Error(r.status);
-      apply(await r.json());
-      notice("");
+      const data = await r.json();
+      if (data.round === ROUND) notice("");
+      apply(data);
       try {
         localStorage.setItem("void-api", API_BASE());
       } catch {}
